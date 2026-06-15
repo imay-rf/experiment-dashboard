@@ -1,0 +1,961 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Experiment Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#f4f6f9; --panel:#ffffff; --ink:#16202c; --muted:#5b6b7b; --faint:#8a99a8;
+    --line:#e3e8ee; --served:#2563eb; --holdback:#f59e0b; --golive:#dc2626;
+    --pos:#15803d; --neg:#b91c1c; --unrel:#cbd5e1; --warn-bg:#fff7ed; --warn-line:#fdba74;
+    --shadow:0 1px 2px rgba(16,32,44,.06),0 1px 8px rgba(16,32,44,.04);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  a{color:var(--served)}
+  .wrap{max-width:1240px;margin:0 auto;padding:20px 22px 64px}
+  header.top{padding:8px 0 4px}
+  h1{font-size:22px;margin:0 0 2px;letter-spacing:-.2px}
+  .sub{color:var(--muted);font-size:13px;margin:0 0 14px}
+
+  /* Verdict banner */
+  .verdict{background:linear-gradient(180deg,#fffdf7,#fff7ed);border:1px solid var(--warn-line);
+    border-radius:12px;padding:16px 18px;margin:0 0 18px;box-shadow:var(--shadow)}
+  .verdict .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;
+    text-transform:uppercase;color:#b45309;margin-bottom:6px}
+  .verdict h2{font-size:17px;margin:0 0 6px}
+  .verdict p{margin:0;color:#3f4a56;max-width:96ch}
+  .verdict details{margin-top:10px}
+  .verdict summary{cursor:pointer;color:#b45309;font-weight:600;font-size:12.5px}
+  .verdict details p{margin-top:8px;font-size:12.5px;color:#4a5663}
+
+  /* Filters */
+  .filters{position:sticky;top:0;z-index:20;background:rgba(244,246,249,.92);
+    backdrop-filter:blur(6px);border-bottom:1px solid var(--line);
+    display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;padding:12px 0 12px;margin-bottom:18px}
+  .fgroup{display:flex;flex-direction:column;gap:5px}
+  .fgroup .flabel{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .seg{display:inline-flex;background:#fff;border:1px solid var(--line);border-radius:9px;padding:3px;box-shadow:var(--shadow)}
+  .seg button{border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;
+    padding:6px 12px;border-radius:7px;cursor:pointer;white-space:nowrap}
+  .seg button.on{background:var(--ink);color:#fff;font-weight:600}
+  .seg.units button.on{background:var(--served)}
+  .filtnote{margin-left:auto;align-self:center;color:var(--faint);font-size:12px;max-width:34ch;text-align:right}
+
+  /* Sections / grid */
+  section{margin:0 0 22px}
+  .rowhead{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}
+  .rowhead .num{font-size:11px;font-weight:700;color:#fff;background:var(--served);border-radius:20px;
+    padding:2px 9px;letter-spacing:.04em}
+  .rowhead h3{font-size:15px;margin:0}
+  .rowhead .hint{color:var(--muted);font-size:12.5px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:880px){.grid2{grid-template-columns:1fr}}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;box-shadow:var(--shadow)}
+  .panel h4{margin:0 0 2px;font-size:14px}
+  .panel .desc{color:var(--muted);font-size:12px;margin:0 0 12px}
+  .chartbox{position:relative;height:300px}
+  .chartbox.tall{height:360px}
+
+  /* KPI cards */
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  @media(max-width:880px){.cards{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px 16px;
+    box-shadow:var(--shadow);position:relative;transition:border-color .15s,box-shadow .15s}
+  .card.sel{border-color:var(--served);box-shadow:0 0 0 2px rgba(37,99,235,.14),var(--shadow)}
+  .card.dim{opacity:.62}
+  .card .unit{font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.03em;
+    display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .big{font-size:30px;font-weight:750;letter-spacing:-.5px;margin:8px 0 2px;display:flex;align-items:baseline;gap:7px}
+  .big .arrow{font-size:18px}
+  .pos{color:var(--pos)} .neg{color:var(--neg)} .flat{color:var(--muted)}
+  .card .cap{font-size:11.5px;color:var(--muted)}
+  .kv{display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0;border-top:1px dashed var(--line)}
+  .kv:first-of-type{margin-top:10px}
+  .kv span:last-child{font-variant-numeric:tabular-nums;font-weight:600}
+
+  .badge{font-size:10.5px;font-weight:700;letter-spacing:.03em;padding:2px 7px;border-radius:20px;white-space:nowrap}
+  .badge.ok{background:#e7f6ec;color:#15803d}
+  .badge.no{background:#f1f5f9;color:#64748b;border:1px solid #e2e8f0}
+  .lowsample{display:inline-block;margin-top:8px;font-size:11px;color:#92400e;background:#fffbeb;
+    border:1px solid #fde68a;border-radius:6px;padding:3px 8px}
+
+  /* tables */
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:right;padding:7px 9px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+  th:first-child,td:first-child{text-align:left}
+  thead th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:700}
+  tr.context td{color:var(--faint);background:#fafbfc}
+  tr.unrel td{color:var(--faint)}
+  .chip{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px;margin-left:6px}
+  .chip.ctx{background:#eef1f4;color:#7d8a97}
+  .chip.lo{background:#fff1e6;color:#b45309}
+  td .seg-served{color:var(--served);font-weight:700}
+  td .seg-hb{color:#b45309;font-weight:700}
+
+  /* funnel */
+  .funnel{display:flex;flex-direction:column;gap:10px}
+  .fstep{display:grid;grid-template-columns:90px 1fr 1fr;gap:10px;align-items:center}
+  .fstep .stage{font-size:12px;color:var(--muted);font-weight:600}
+  .fbar{position:relative;height:30px;background:#f1f4f8;border-radius:6px;overflow:hidden}
+  .fbar > i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;display:block}
+  .fbar.served > i{background:var(--served)}
+  .fbar.hb > i{background:var(--holdback)}
+  .fbar .lab{position:absolute;right:7px;top:50%;transform:translateY(-50%);font-size:11.5px;font-weight:700;color:#1f2a36}
+  .fhead{display:grid;grid-template-columns:90px 1fr 1fr;gap:10px;font-size:11px;font-weight:700;
+    text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:2px}
+
+  .note{font-size:12px;color:var(--muted);margin:10px 0 0;padding:9px 11px;background:#f7f9fb;border:1px solid var(--line);border-radius:8px}
+  .note.warn{background:var(--warn-bg);border-color:var(--warn-line);color:#92400e}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:0 0 12px}
+  .legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  .est{font-size:10px;font-weight:700;color:#7c5cff;background:#f1edff;border-radius:5px;padding:1px 5px;margin-left:5px;letter-spacing:.02em}
+  .miniselect{margin-left:auto}
+  select{font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+  footer{color:var(--faint);font-size:11.5px;border-top:1px solid var(--line);padding-top:14px;margin-top:30px}
+  footer code{background:#eef1f4;padding:1px 5px;border-radius:4px}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <h1>Experiment Dashboard</h1>
+    <p class="sub">ResultFlow holdback experiment — <b>Served</b> (treatment) vs <b>Holdback</b> (control). Unserved / NoDec is context only, never the baseline. Post window: 18 May–14 Jun 2026.</p>
+  </header>
+
+  <div class="verdict">
+    <span class="tag">Honest verdict</span>
+    <h2 id="verdict-head"></h2>
+    <p id="verdict-body"></p>
+    <details>
+      <summary>Full key finding &amp; reliability caveats</summary>
+      <p id="verdict-full"></p>
+      <p id="verdict-caveats"></p>
+    </details>
+  </div>
+
+  <!-- Global filters -->
+  <div class="filters">
+    <div class="fgroup">
+      <span class="flabel">Reporting unit</span>
+      <div class="seg units" id="f-unit"></div>
+    </div>
+    <div class="fgroup">
+      <span class="flabel">Period</span>
+      <div class="seg" id="f-period"></div>
+    </div>
+    <div class="fgroup">
+      <span class="flabel">Customer type</span>
+      <div class="seg" id="f-cust"></div>
+    </div>
+    <div class="filtnote" id="filt-note"></div>
+  </div>
+
+  <main id="main"></main>
+
+  <footer id="footer"></footer>
+</div>
+
+<script>
+/* ============================================================
+   Embedded data (inlined so the file is fully standalone).
+   Source: dashboard_data.json — rendered as-is, never recomputed.
+   ============================================================ */
+const DATA = {
+  "meta": {
+    "source_file": "combined_daily_metrics.xlsx",
+    "experiment": "Served vs Holdback A/B (ResultFlow on-site conversion product)",
+    "control_group": "holdback",
+    "treatment_group": "served",
+    "context_group": "unserved/NoDec (not a control)",
+    "primary_window": "post (2026-05-18 to 2026-06-14, 28 days)",
+    "baseline_window": "pre (2026-05-01 to 2026-05-17, 17 days)",
+    "go_live": "2026-05-18",
+    "reporting_units": ["ONF US","ONF CA","ONDO US"],
+    "preferred_headline_metric": "did_lift_by_unit",
+    "key_finding": "No unit shows a clear, robust POSITIVE blended lift in the post window; naive Served-vs-Holdback conv% is slightly negative everywhere (small magnitude). Results are highly method-sensitive: baseline groups were imbalanced (pre-lift != 0) and pre-period 'served' samples are small (ONF CA pre-holdback is only 32 sessions, so its difference-in-differences is unreliable). The one robust, consistent qualitative signal is in ONF US (the best-powered unit, 163k/133k post sessions): REPEAT customers convert ~17% higher when Served, while NEW customers (the vast majority of volume) are flat-to-slightly-negative and therefore drive the blended number down. Recommendation: treat the blended headline as 'flat/inconclusive', lead with the new-vs-repeat segment story, run significance tests, and extend the post window.",
+    "method_notes": "All figures computed from Main by SUMMING components then recomputing rates. Conv%=conversions/sessions; AOV=gmv/orders; orders==conversions. DiD=(post served-holdback conv%)-(pre served-holdback conv%).",
+    "min_sessions_guardrail": 500,
+    "cross_validated_against": "workbook 'Customer Type SCA' tab (matches)",
+    "reliability_caveats": [
+      "ONF CA difference-in-differences is unreliable: pre-period holdback = 32 sessions.",
+      "ONDO US repeat segment is unreliable: 86 served / 294 holdback sessions.",
+      "ONF US is the only unit well-powered in BOTH pre and post.",
+      "No statistical significance testing has been applied; magnitudes are small relative to noise. Flag cells below 500 sessions/group."
+    ]
+  },
+  "metrics": [
+    {
+      "id": "did_lift_by_unit",
+      "name": "Difference-in-Differences Lift (Causal Headline)",
+      "description": "The most defensible readout. Because Served and Holdback were NOT perfectly balanced at baseline (pre-lift != 0), DiD removes that baseline gap: DiD = (post Served-Holdback conv%) - (pre Served-Holdback conv%). Positive = product improved Served relative to Holdback beyond the pre-existing gap.",
+      "viz": "kpi_cards", "highlight": true,
+      "data": [
+        {"unit":"ONF US","pre_lift_pct_pts":-0.158,"post_lift_pct_pts":-0.049,"did_pct_pts":0.11,"did_modeled_incremental_conversions":178,"did_modeled_incremental_revenue":23563,"served_sessions_post":162880,"pre_served_sessions":5096,"pre_holdback_sessions":9932,"did_reliable":true},
+        {"unit":"ONF CA","pre_lift_pct_pts":1.19,"post_lift_pct_pts":-0.037,"did_pct_pts":-1.227,"did_modeled_incremental_conversions":-1019,"did_modeled_incremental_revenue":-172907,"served_sessions_post":83049,"pre_served_sessions":252,"pre_holdback_sessions":32,"did_reliable":false},
+        {"unit":"ONDO US","pre_lift_pct_pts":-0.706,"post_lift_pct_pts":-0.062,"did_pct_pts":0.645,"did_modeled_incremental_conversions":30,"did_modeled_incremental_revenue":2446,"served_sessions_post":4712,"pre_served_sessions":7864,"pre_holdback_sessions":17808,"did_reliable":true}
+      ]
+    },
+    {
+      "id": "naive_post_lift_by_unit",
+      "name": "Naive Post-Launch Lift (Served vs Holdback, blended)",
+      "description": "Simple post-window Served vs Holdback conv% comparison, all customers blended. Shown for transparency, but read alongside DiD and the new/repeat split — blended hides a strong segment effect.",
+      "viz": "kpi_cards",
+      "data": [
+        {"unit":"ONF US","served_sessions":162880,"holdback_sessions":133063,"served_conv_pct":0.891,"holdback_conv_pct":0.939,"abs_lift_pct_pts":-0.049,"rel_lift_pct":-5.2,"served_aov":132.05},
+        {"unit":"ONF CA","served_sessions":83049,"holdback_sessions":125317,"served_conv_pct":0.827,"holdback_conv_pct":0.864,"abs_lift_pct_pts":-0.037,"rel_lift_pct":-4.3,"served_aov":169.62},
+        {"unit":"ONDO US","served_sessions":4712,"holdback_sessions":14053,"served_conv_pct":8.065,"holdback_conv_pct":8.126,"abs_lift_pct_pts":-0.062,"rel_lift_pct":-0.8,"served_aov":80.55}
+      ]
+    },
+    {
+      "id": "pre_vs_post_lift",
+      "name": "Pre vs Post Lift & Sample Sizes (Validity Check)",
+      "description": "Confirms baseline balance and sample sizes. Note pre-lift is NOT ~0 here, which is why DiD is the preferred headline.",
+      "viz": "grouped_bar",
+      "data": [
+        {"unit":"ONF US","pre_served_sessions":5096,"pre_holdback_sessions":9932,"post_served_sessions":162880,"post_holdback_sessions":133063,"pre_lift_pct_pts":-0.158,"post_lift_pct_pts":-0.049},
+        {"unit":"ONF CA","pre_served_sessions":252,"pre_holdback_sessions":32,"post_served_sessions":83049,"post_holdback_sessions":125317,"pre_lift_pct_pts":1.19,"post_lift_pct_pts":-0.037},
+        {"unit":"ONDO US","pre_served_sessions":7864,"pre_holdback_sessions":17808,"post_served_sessions":4712,"post_holdback_sessions":14053,"pre_lift_pct_pts":-0.706,"post_lift_pct_pts":-0.062}
+      ]
+    },
+    {
+      "id": "daily_conv_trend",
+      "name": "Daily Conversion Rate: Served vs Holdback",
+      "description": "Daily conv% per unit; mark 2026-05-18 go-live.",
+      "viz": "line", "golive_date": "2026-05-18",
+      "series": [
+        {"unit":"ONF US","points":[
+          {"date":"2026-05-15","served_conv_pct":0.0,"holdback_conv_pct":0.0},{"date":"2026-05-16","served_conv_pct":1.182,"holdback_conv_pct":0.966},{"date":"2026-05-17","served_conv_pct":0.98,"holdback_conv_pct":1.315},{"date":"2026-05-18","served_conv_pct":0.852,"holdback_conv_pct":1.123},{"date":"2026-05-19","served_conv_pct":0.676,"holdback_conv_pct":0.981},{"date":"2026-05-20","served_conv_pct":1.054,"holdback_conv_pct":1.145},{"date":"2026-05-21","served_conv_pct":1.214,"holdback_conv_pct":1.163},{"date":"2026-05-22","served_conv_pct":1.141,"holdback_conv_pct":1.14},{"date":"2026-05-23","served_conv_pct":0.965,"holdback_conv_pct":1.236},{"date":"2026-05-24","served_conv_pct":1.371,"holdback_conv_pct":1.336},{"date":"2026-05-25","served_conv_pct":1.383,"holdback_conv_pct":1.223},{"date":"2026-05-26","served_conv_pct":1.024,"holdback_conv_pct":1.116},{"date":"2026-05-27","served_conv_pct":0.535,"holdback_conv_pct":0.529},{"date":"2026-05-28","served_conv_pct":0.999,"holdback_conv_pct":0.729},{"date":"2026-05-29","served_conv_pct":0.659,"holdback_conv_pct":0.517},{"date":"2026-05-30","served_conv_pct":0.848,"holdback_conv_pct":0.674},{"date":"2026-05-31","served_conv_pct":0.67,"holdback_conv_pct":0.508},{"date":"2026-06-01","served_conv_pct":0.648,"holdback_conv_pct":0.511},{"date":"2026-06-02","served_conv_pct":0.599,"holdback_conv_pct":0.971},{"date":"2026-06-03","served_conv_pct":0.658,"holdback_conv_pct":0.609},{"date":"2026-06-04","served_conv_pct":1.005,"holdback_conv_pct":0.829},{"date":"2026-06-05","served_conv_pct":0.941,"holdback_conv_pct":1.217},{"date":"2026-06-06","served_conv_pct":0.898,"holdback_conv_pct":0.874},{"date":"2026-06-07","served_conv_pct":0.762,"holdback_conv_pct":1.1},{"date":"2026-06-08","served_conv_pct":0.853,"holdback_conv_pct":0.621},{"date":"2026-06-09","served_conv_pct":0.716,"holdback_conv_pct":1.157},{"date":"2026-06-10","served_conv_pct":1.02,"holdback_conv_pct":0.657},{"date":"2026-06-11","served_conv_pct":1.043,"holdback_conv_pct":1.28},{"date":"2026-06-12","served_conv_pct":1.349,"holdback_conv_pct":0.843},{"date":"2026-06-13","served_conv_pct":1.423,"holdback_conv_pct":1.049},{"date":"2026-06-14","served_conv_pct":1.348,"holdback_conv_pct":1.232}
+        ]},
+        {"unit":"ONF CA","points":[
+          {"date":"2026-05-20","served_conv_pct":0.0,"holdback_conv_pct":null},{"date":"2026-05-21","served_conv_pct":1.439,"holdback_conv_pct":0.0},{"date":"2026-05-22","served_conv_pct":0.893,"holdback_conv_pct":0.0},{"date":"2026-05-23","served_conv_pct":0.712,"holdback_conv_pct":0.703},{"date":"2026-05-24","served_conv_pct":0.693,"holdback_conv_pct":0.886},{"date":"2026-05-25","served_conv_pct":0.911,"holdback_conv_pct":0.828},{"date":"2026-05-26","served_conv_pct":1.055,"holdback_conv_pct":0.264},{"date":"2026-05-27","served_conv_pct":0.534,"holdback_conv_pct":0.736},{"date":"2026-05-28","served_conv_pct":0.622,"holdback_conv_pct":0.595},{"date":"2026-05-29","served_conv_pct":0.551,"holdback_conv_pct":0.659},{"date":"2026-05-30","served_conv_pct":0.922,"holdback_conv_pct":0.829},{"date":"2026-05-31","served_conv_pct":0.722,"holdback_conv_pct":0.748},{"date":"2026-06-01","served_conv_pct":0.726,"holdback_conv_pct":0.795},{"date":"2026-06-02","served_conv_pct":0.488,"holdback_conv_pct":1.013},{"date":"2026-06-03","served_conv_pct":0.602,"holdback_conv_pct":0.598},{"date":"2026-06-04","served_conv_pct":0.819,"holdback_conv_pct":0.834},{"date":"2026-06-05","served_conv_pct":1.069,"holdback_conv_pct":0.834},{"date":"2026-06-06","served_conv_pct":0.726,"holdback_conv_pct":0.971},{"date":"2026-06-07","served_conv_pct":1.066,"holdback_conv_pct":1.212},{"date":"2026-06-08","served_conv_pct":1.028,"holdback_conv_pct":0.932},{"date":"2026-06-09","served_conv_pct":0.677,"holdback_conv_pct":0.783},{"date":"2026-06-10","served_conv_pct":1.105,"holdback_conv_pct":0.876},{"date":"2026-06-11","served_conv_pct":0.799,"holdback_conv_pct":0.869},{"date":"2026-06-12","served_conv_pct":0.925,"holdback_conv_pct":1.114},{"date":"2026-06-13","served_conv_pct":0.889,"holdback_conv_pct":0.81},{"date":"2026-06-14","served_conv_pct":0.81,"holdback_conv_pct":0.777}
+        ]},
+        {"unit":"ONDO US","points":[
+          {"date":"2026-05-15","served_conv_pct":33.333,"holdback_conv_pct":null},{"date":"2026-05-16","served_conv_pct":11.421,"holdback_conv_pct":6.897},{"date":"2026-05-17","served_conv_pct":10.141,"holdback_conv_pct":4.255},{"date":"2026-05-18","served_conv_pct":6.49,"holdback_conv_pct":11.024},{"date":"2026-05-19","served_conv_pct":7.119,"holdback_conv_pct":9.278},{"date":"2026-05-20","served_conv_pct":9.583,"holdback_conv_pct":12.207},{"date":"2026-05-21","served_conv_pct":10.213,"holdback_conv_pct":5.862},{"date":"2026-05-22","served_conv_pct":5.021,"holdback_conv_pct":7.054},{"date":"2026-05-23","served_conv_pct":9.813,"holdback_conv_pct":10.73},{"date":"2026-05-24","served_conv_pct":6.531,"holdback_conv_pct":6.41},{"date":"2026-05-25","served_conv_pct":6.438,"holdback_conv_pct":12.602},{"date":"2026-05-26","served_conv_pct":5.53,"holdback_conv_pct":4.785},{"date":"2026-05-27","served_conv_pct":5.155,"holdback_conv_pct":5.747},{"date":"2026-05-28","served_conv_pct":5.775,"holdback_conv_pct":4.412},{"date":"2026-05-29","served_conv_pct":5.66,"holdback_conv_pct":7.383},{"date":"2026-05-30","served_conv_pct":5.138,"holdback_conv_pct":6.599},{"date":"2026-05-31","served_conv_pct":7.911,"holdback_conv_pct":7.872},{"date":"2026-06-01","served_conv_pct":5.802,"holdback_conv_pct":6.288},{"date":"2026-06-02","served_conv_pct":6.849,"holdback_conv_pct":7.576},{"date":"2026-06-03","served_conv_pct":3.061,"holdback_conv_pct":7.611},{"date":"2026-06-04","served_conv_pct":3.653,"holdback_conv_pct":9.047},{"date":"2026-06-05","served_conv_pct":9.136,"holdback_conv_pct":8.593},{"date":"2026-06-06","served_conv_pct":10.127,"holdback_conv_pct":9.509},{"date":"2026-06-07","served_conv_pct":8.049,"holdback_conv_pct":9.208},{"date":"2026-06-08","served_conv_pct":9.75,"holdback_conv_pct":8.365},{"date":"2026-06-09","served_conv_pct":8.13,"holdback_conv_pct":7.443},{"date":"2026-06-10","served_conv_pct":6.628,"holdback_conv_pct":7.387},{"date":"2026-06-11","served_conv_pct":7.201,"holdback_conv_pct":7.848},{"date":"2026-06-12","served_conv_pct":7.823,"holdback_conv_pct":8.024},{"date":"2026-06-13","served_conv_pct":9.849,"holdback_conv_pct":8.32},{"date":"2026-06-14","served_conv_pct":8.315,"holdback_conv_pct":9.384}
+        ]}
+      ]
+    },
+    {
+      "id": "funnel_served_vs_holdback",
+      "name": "Conversion Funnel: Served vs Holdback (Post)",
+      "description": "Cart% -> Checkout% -> Conv% by bucket and unit; shows where lift originates.",
+      "viz": "funnel", "window": "post",
+      "data": [
+        {"unit":"ONF US","bucket":"served","sessions":162880,"cart_pct":6.704,"checkout_pct":1.834,"conv_pct":0.891},
+        {"unit":"ONF US","bucket":"holdback","sessions":133063,"cart_pct":8.083,"checkout_pct":1.923,"conv_pct":0.939},
+        {"unit":"ONF CA","bucket":"served","sessions":83049,"cart_pct":8.394,"checkout_pct":1.468,"conv_pct":0.827},
+        {"unit":"ONF CA","bucket":"holdback","sessions":125317,"cart_pct":8.56,"checkout_pct":1.587,"conv_pct":0.864},
+        {"unit":"ONDO US","bucket":"served","sessions":4712,"cart_pct":15.747,"checkout_pct":13.285,"conv_pct":8.065},
+        {"unit":"ONDO US","bucket":"holdback","sessions":14053,"cart_pct":16.715,"checkout_pct":13.812,"conv_pct":8.126}
+      ]
+    },
+    {
+      "id": "customer_type_conv",
+      "name": "New vs Repeat Conversion by Bucket (Post)",
+      "description": "The decisive segment story: repeat customers respond very differently from new. New customers dominate volume, so they drive the blended number. Includes per-segment DiD and a reliability flag (>=500 sessions both groups).",
+      "viz": "grouped_bar", "window": "post", "highlight": true,
+      "data": [
+        {"unit":"ONF US","customer_type":"new","served_conv_pct":0.775,"holdback_conv_pct":0.827,"served_sessions":161107,"holdback_sessions":131373,"rel_lift_pct":-6.2,"did_pct_pts":0.099,"reliable":true},
+        {"unit":"ONF US","customer_type":"repeat","served_conv_pct":11.393,"holdback_conv_pct":9.704,"served_sessions":1773,"holdback_sessions":1690,"rel_lift_pct":17.4,"did_pct_pts":-1.754,"reliable":true},
+        {"unit":"ONF CA","customer_type":"new","served_conv_pct":0.724,"holdback_conv_pct":0.75,"served_sessions":81484,"holdback_sessions":122692,"rel_lift_pct":-3.4,"did_pct_pts":-0.842,"reliable":true},
+        {"unit":"ONF CA","customer_type":"repeat","served_conv_pct":6.198,"holdback_conv_pct":6.21,"served_sessions":1565,"holdback_sessions":2625,"rel_lift_pct":-0.2,"did_pct_pts":null,"reliable":true},
+        {"unit":"ONDO US","customer_type":"new","served_conv_pct":7.955,"holdback_conv_pct":7.944,"served_sessions":4626,"holdback_sessions":13759,"rel_lift_pct":0.1,"did_pct_pts":0.752,"reliable":true},
+        {"unit":"ONDO US","customer_type":"repeat","served_conv_pct":13.953,"holdback_conv_pct":16.667,"served_sessions":86,"holdback_sessions":294,"rel_lift_pct":-16.3,"did_pct_pts":-6.021,"reliable":false}
+      ]
+    },
+    {
+      "id": "lift_by_dimension",
+      "name": "Incremental Lift by Segment (Post)",
+      "description": "Served vs Holdback conv% lift by device, browser, OS, referrer, UTM source, per unit. 'reliable' flags >=500 sessions both groups; suppress/grey the rest.",
+      "viz": "bar", "window": "post", "min_sessions_guardrail": 500,
+      "blocks": [
+        {"unit":"ONF US","dimension":"device_type","items":[
+          {"value":"mobile","served_sessions":101183,"holdback_sessions":86677,"served_conv_pct":1.023,"holdback_conv_pct":1.005,"abs_lift_pct_pts":0.018,"rel_lift_pct":1.8,"reliable":true},
+          {"value":"desktop","served_sessions":54589,"holdback_sessions":40626,"served_conv_pct":0.399,"holdback_conv_pct":0.551,"abs_lift_pct_pts":-0.152,"rel_lift_pct":-27.6,"reliable":true},
+          {"value":"unknown","served_sessions":4971,"holdback_sessions":3961,"served_conv_pct":3.38,"holdback_conv_pct":3.332,"abs_lift_pct_pts":0.047,"rel_lift_pct":1.4,"reliable":true},
+          {"value":"tablet","served_sessions":2137,"holdback_sessions":1799,"served_conv_pct":1.404,"holdback_conv_pct":1.278,"abs_lift_pct_pts":0.125,"rel_lift_pct":9.8,"reliable":true}
+        ]},
+        {"unit":"ONF US","dimension":"browser","items":[
+          {"value":"Safari","served_sessions":90372,"holdback_sessions":76960,"served_conv_pct":1.155,"holdback_conv_pct":1.127,"abs_lift_pct_pts":0.029,"rel_lift_pct":2.5,"reliable":true},
+          {"value":"Chrome","served_sessions":52555,"holdback_sessions":40582,"served_conv_pct":0.421,"holdback_conv_pct":0.564,"abs_lift_pct_pts":-0.144,"rel_lift_pct":-25.5,"reliable":true},
+          {"value":"Other","served_sessions":10303,"holdback_sessions":7772,"served_conv_pct":0.058,"holdback_conv_pct":0.154,"abs_lift_pct_pts":-0.096,"rel_lift_pct":-62.3,"reliable":true},
+          {"value":"unknown","served_sessions":4971,"holdback_sessions":3961,"served_conv_pct":3.38,"holdback_conv_pct":3.332,"abs_lift_pct_pts":0.047,"rel_lift_pct":1.4,"reliable":true},
+          {"value":"Edge","served_sessions":3787,"holdback_sessions":3013,"served_conv_pct":0.211,"holdback_conv_pct":0.199,"abs_lift_pct_pts":0.012,"rel_lift_pct":6.1,"reliable":true},
+          {"value":"Firefox","served_sessions":467,"holdback_sessions":436,"served_conv_pct":0.642,"holdback_conv_pct":0.459,"abs_lift_pct_pts":0.184,"rel_lift_pct":40.0,"reliable":false},
+          {"value":"Samsung Internet","served_sessions":313,"holdback_sessions":262,"served_conv_pct":0.319,"holdback_conv_pct":0.382,"abs_lift_pct_pts":-0.062,"rel_lift_pct":-16.3,"reliable":false},
+          {"value":"Opera","served_sessions":112,"holdback_sessions":77,"served_conv_pct":0.0,"holdback_conv_pct":1.299,"abs_lift_pct_pts":-1.299,"rel_lift_pct":-100.0,"reliable":false}
+        ]},
+        {"unit":"ONF US","dimension":"os","items":[
+          {"value":"iOS","served_sessions":89638,"holdback_sessions":76311,"served_conv_pct":1.107,"holdback_conv_pct":1.09,"abs_lift_pct_pts":0.016,"rel_lift_pct":1.5,"reliable":true},
+          {"value":"macOS","served_sessions":21365,"holdback_sessions":17216,"served_conv_pct":0.899,"holdback_conv_pct":1.121,"abs_lift_pct_pts":-0.222,"rel_lift_pct":-19.8,"reliable":true},
+          {"value":"Linux","served_sessions":20712,"holdback_sessions":13918,"served_conv_pct":0.0,"holdback_conv_pct":0.0,"abs_lift_pct_pts":0.0,"rel_lift_pct":null,"reliable":true},
+          {"value":"unknown","served_sessions":13441,"holdback_sessions":10018,"served_conv_pct":1.25,"holdback_conv_pct":1.318,"abs_lift_pct_pts":-0.068,"rel_lift_pct":-5.1,"reliable":true},
+          {"value":"Android","served_sessions":12497,"holdback_sessions":11193,"served_conv_pct":0.408,"holdback_conv_pct":0.393,"abs_lift_pct_pts":0.015,"rel_lift_pct":3.8,"reliable":true},
+          {"value":"Windows","served_sessions":5126,"holdback_sessions":4323,"served_conv_pct":0.897,"holdback_conv_pct":1.133,"abs_lift_pct_pts":-0.236,"rel_lift_pct":-20.8,"reliable":true},
+          {"value":"Chrome OS","served_sessions":101,"holdback_sessions":84,"served_conv_pct":1.98,"holdback_conv_pct":0.0,"abs_lift_pct_pts":1.98,"rel_lift_pct":null,"reliable":false}
+        ]},
+        {"unit":"ONF US","dimension":"referrer_domain","items":[
+          {"value":"other","served_sessions":109156,"holdback_sessions":83819,"served_conv_pct":0.737,"holdback_conv_pct":0.725,"abs_lift_pct_pts":0.011,"rel_lift_pct":1.5,"reliable":true},
+          {"value":"social","served_sessions":23386,"holdback_sessions":22363,"served_conv_pct":0.543,"holdback_conv_pct":0.581,"abs_lift_pct_pts":-0.038,"rel_lift_pct":-6.6,"reliable":true},
+          {"value":"search","served_sessions":18793,"holdback_sessions":16720,"served_conv_pct":1.724,"holdback_conv_pct":2.111,"abs_lift_pct_pts":-0.387,"rel_lift_pct":-18.3,"reliable":true},
+          {"value":"own brand","served_sessions":6961,"holdback_sessions":5917,"served_conv_pct":2.342,"holdback_conv_pct":2.028,"abs_lift_pct_pts":0.314,"rel_lift_pct":15.5,"reliable":true},
+          {"value":"affiliate","served_sessions":4240,"holdback_sessions":3979,"served_conv_pct":0.33,"holdback_conv_pct":0.603,"abs_lift_pct_pts":-0.273,"rel_lift_pct":-45.3,"reliable":true},
+          {"value":"ai tools","served_sessions":153,"holdback_sessions":115,"served_conv_pct":1.307,"holdback_conv_pct":1.739,"abs_lift_pct_pts":-0.432,"rel_lift_pct":-24.8,"reliable":false},
+          {"value":"press","served_sessions":109,"holdback_sessions":78,"served_conv_pct":0.917,"holdback_conv_pct":1.282,"abs_lift_pct_pts":-0.365,"rel_lift_pct":-28.4,"reliable":false},
+          {"value":"email","served_sessions":63,"holdback_sessions":48,"served_conv_pct":25.397,"holdback_conv_pct":25.0,"abs_lift_pct_pts":0.397,"rel_lift_pct":1.6,"reliable":false},
+          {"value":"mall / venue","served_sessions":19,"holdback_sessions":24,"served_conv_pct":0.0,"holdback_conv_pct":0.0,"abs_lift_pct_pts":0.0,"rel_lift_pct":null,"reliable":false}
+        ]},
+        {"unit":"ONF US","dimension":"utm_source","items":[
+          {"value":"direct","served_sessions":69199,"holdback_sessions":52927,"served_conv_pct":0.619,"holdback_conv_pct":0.642,"abs_lift_pct_pts":-0.024,"rel_lift_pct":-3.7,"reliable":true},
+          {"value":"social_paid","served_sessions":39284,"holdback_sessions":33351,"served_conv_pct":0.68,"holdback_conv_pct":0.639,"abs_lift_pct_pts":0.041,"rel_lift_pct":6.4,"reliable":true},
+          {"value":"organic","served_sessions":13206,"holdback_sessions":11208,"served_conv_pct":1.666,"holdback_conv_pct":1.963,"abs_lift_pct_pts":-0.297,"rel_lift_pct":-15.1,"reliable":true},
+          {"value":"affiliate","served_sessions":13123,"holdback_sessions":11828,"served_conv_pct":0.465,"holdback_conv_pct":0.448,"abs_lift_pct_pts":0.017,"rel_lift_pct":3.7,"reliable":true},
+          {"value":"paid_search","served_sessions":6936,"holdback_sessions":5725,"served_conv_pct":1.946,"holdback_conv_pct":2.323,"abs_lift_pct_pts":-0.377,"rel_lift_pct":-16.2,"reliable":true},
+          {"value":"email","served_sessions":6386,"holdback_sessions":5381,"served_conv_pct":1.456,"holdback_conv_pct":1.468,"abs_lift_pct_pts":-0.012,"rel_lift_pct":-0.8,"reliable":true},
+          {"value":"referral","served_sessions":5294,"holdback_sessions":5131,"served_conv_pct":1.284,"holdback_conv_pct":1.325,"abs_lift_pct_pts":-0.041,"rel_lift_pct":-3.1,"reliable":true},
+          {"value":"direct / none","served_sessions":4971,"holdback_sessions":3961,"served_conv_pct":3.38,"holdback_conv_pct":3.332,"abs_lift_pct_pts":0.047,"rel_lift_pct":1.4,"reliable":true},
+          {"value":"social_organic","served_sessions":4481,"holdback_sessions":3551,"served_conv_pct":0.245,"holdback_conv_pct":0.338,"abs_lift_pct_pts":-0.092,"rel_lift_pct":-27.4,"reliable":true}
+        ]},
+        {"unit":"ONF CA","dimension":"device_type","items":[
+          {"value":"mobile","served_sessions":65060,"holdback_sessions":98873,"served_conv_pct":0.742,"holdback_conv_pct":0.82,"abs_lift_pct_pts":-0.078,"rel_lift_pct":-9.5,"reliable":true},
+          {"value":"desktop","served_sessions":14031,"holdback_sessions":20361,"served_conv_pct":0.827,"holdback_conv_pct":0.668,"abs_lift_pct_pts":0.159,"rel_lift_pct":23.8,"reliable":true},
+          {"value":"unknown","served_sessions":2576,"holdback_sessions":4005,"served_conv_pct":2.95,"holdback_conv_pct":2.672,"abs_lift_pct_pts":0.279,"rel_lift_pct":10.4,"reliable":true},
+          {"value":"tablet","served_sessions":1382,"holdback_sessions":2078,"served_conv_pct":0.868,"holdback_conv_pct":1.396,"abs_lift_pct_pts":-0.527,"rel_lift_pct":-37.8,"reliable":true}
+        ]},
+        {"unit":"ONF CA","dimension":"browser","items":[
+          {"value":"Safari","served_sessions":60282,"holdback_sessions":91466,"served_conv_pct":0.766,"holdback_conv_pct":0.843,"abs_lift_pct_pts":-0.077,"rel_lift_pct":-9.1,"reliable":true},
+          {"value":"Chrome","served_sessions":13763,"holdback_sessions":21172,"served_conv_pct":0.945,"holdback_conv_pct":0.77,"abs_lift_pct_pts":0.175,"rel_lift_pct":22.7,"reliable":true},
+          {"value":"Other","served_sessions":4852,"holdback_sessions":6177,"served_conv_pct":0.021,"holdback_conv_pct":0.194,"abs_lift_pct_pts":-0.174,"rel_lift_pct":-89.4,"reliable":true},
+          {"value":"unknown","served_sessions":2576,"holdback_sessions":4005,"served_conv_pct":2.95,"holdback_conv_pct":2.672,"abs_lift_pct_pts":0.279,"rel_lift_pct":10.4,"reliable":true},
+          {"value":"Edge","served_sessions":780,"holdback_sessions":1320,"served_conv_pct":1.538,"holdback_conv_pct":1.515,"abs_lift_pct_pts":0.023,"rel_lift_pct":1.5,"reliable":true},
+          {"value":"Samsung Internet","served_sessions":477,"holdback_sessions":686,"served_conv_pct":0.839,"holdback_conv_pct":1.166,"abs_lift_pct_pts":-0.328,"rel_lift_pct":-28.1,"reliable":false},
+          {"value":"Firefox","served_sessions":302,"holdback_sessions":452,"served_conv_pct":0.662,"holdback_conv_pct":0.442,"abs_lift_pct_pts":0.22,"rel_lift_pct":49.7,"reliable":false},
+          {"value":"Opera","served_sessions":17,"holdback_sessions":39,"served_conv_pct":0.0,"holdback_conv_pct":0.0,"abs_lift_pct_pts":0.0,"rel_lift_pct":null,"reliable":false}
+        ]},
+        {"unit":"ONF CA","dimension":"os","items":[
+          {"value":"iOS","served_sessions":59531,"holdback_sessions":90285,"served_conv_pct":0.737,"holdback_conv_pct":0.825,"abs_lift_pct_pts":-0.088,"rel_lift_pct":-10.6,"reliable":true},
+          {"value":"macOS","served_sessions":8010,"holdback_sessions":12368,"served_conv_pct":0.911,"holdback_conv_pct":0.825,"abs_lift_pct_pts":0.087,"rel_lift_pct":10.5,"reliable":true},
+          {"value":"unknown","served_sessions":6229,"holdback_sessions":8392,"served_conv_pct":1.22,"holdback_conv_pct":1.275,"abs_lift_pct_pts":-0.055,"rel_lift_pct":-4.3,"reliable":true},
+          {"value":"Android","served_sessions":6058,"holdback_sessions":9357,"served_conv_pct":0.776,"holdback_conv_pct":0.78,"abs_lift_pct_pts":-0.004,"rel_lift_pct":-0.6,"reliable":true},
+          {"value":"Windows","served_sessions":3065,"holdback_sessions":4689,"served_conv_pct":1.697,"holdback_conv_pct":1.173,"abs_lift_pct_pts":0.524,"rel_lift_pct":44.6,"reliable":true},
+          {"value":"Chrome OS","served_sessions":80,"holdback_sessions":80,"served_conv_pct":0.0,"holdback_conv_pct":1.25,"abs_lift_pct_pts":-1.25,"rel_lift_pct":-100.0,"reliable":false},
+          {"value":"Linux","served_sessions":76,"holdback_sessions":146,"served_conv_pct":0.0,"holdback_conv_pct":0.0,"abs_lift_pct_pts":0.0,"rel_lift_pct":null,"reliable":false}
+        ]},
+        {"unit":"ONF CA","dimension":"referrer_domain","items":[
+          {"value":"other","served_sessions":40872,"holdback_sessions":61862,"served_conv_pct":0.827,"holdback_conv_pct":0.842,"abs_lift_pct_pts":-0.015,"rel_lift_pct":-1.8,"reliable":true},
+          {"value":"social","served_sessions":17333,"holdback_sessions":25693,"served_conv_pct":0.294,"holdback_conv_pct":0.335,"abs_lift_pct_pts":-0.04,"rel_lift_pct":-12.1,"reliable":true},
+          {"value":"search","served_sessions":16061,"holdback_sessions":24546,"served_conv_pct":1.258,"holdback_conv_pct":1.259,"abs_lift_pct_pts":-0.001,"rel_lift_pct":-0.1,"reliable":true},
+          {"value":"own brand","served_sessions":8407,"holdback_sessions":12700,"served_conv_pct":1.011,"holdback_conv_pct":1.173,"abs_lift_pct_pts":-0.162,"rel_lift_pct":-13.8,"reliable":true},
+          {"value":"affiliate","served_sessions":288,"holdback_sessions":377,"served_conv_pct":1.042,"holdback_conv_pct":0.531,"abs_lift_pct_pts":0.511,"rel_lift_pct":96.4,"reliable":false},
+          {"value":"email","served_sessions":47,"holdback_sessions":80,"served_conv_pct":17.021,"holdback_conv_pct":18.75,"abs_lift_pct_pts":-1.729,"rel_lift_pct":-9.2,"reliable":false},
+          {"value":"ai tools","served_sessions":22,"holdback_sessions":30,"served_conv_pct":0.0,"holdback_conv_pct":3.333,"abs_lift_pct_pts":-3.333,"rel_lift_pct":-100.0,"reliable":false},
+          {"value":"mall / venue","served_sessions":14,"holdback_sessions":24,"served_conv_pct":0.0,"holdback_conv_pct":0.0,"abs_lift_pct_pts":0.0,"rel_lift_pct":null,"reliable":false},
+          {"value":"press","served_sessions":5,"holdback_sessions":5,"served_conv_pct":0.0,"holdback_conv_pct":0.0,"abs_lift_pct_pts":0.0,"rel_lift_pct":null,"reliable":false}
+        ]},
+        {"unit":"ONF CA","dimension":"utm_source","items":[
+          {"value":"social_paid","served_sessions":27514,"holdback_sessions":41888,"served_conv_pct":0.371,"holdback_conv_pct":0.406,"abs_lift_pct_pts":-0.035,"rel_lift_pct":-8.7,"reliable":true},
+          {"value":"direct","served_sessions":23850,"holdback_sessions":35516,"served_conv_pct":0.91,"holdback_conv_pct":1.033,"abs_lift_pct_pts":-0.123,"rel_lift_pct":-12.0,"reliable":true},
+          {"value":"organic","served_sessions":9672,"holdback_sessions":14771,"served_conv_pct":0.672,"holdback_conv_pct":0.738,"abs_lift_pct_pts":-0.066,"rel_lift_pct":-8.9,"reliable":true},
+          {"value":"paid_search","served_sessions":7309,"holdback_sessions":11519,"served_conv_pct":1.97,"holdback_conv_pct":1.91,"abs_lift_pct_pts":0.06,"rel_lift_pct":3.2,"reliable":true},
+          {"value":"email","served_sessions":7196,"holdback_sessions":10322,"served_conv_pct":0.514,"holdback_conv_pct":0.513,"abs_lift_pct_pts":0.001,"rel_lift_pct":0.1,"reliable":true},
+          {"value":"direct / none","served_sessions":2576,"holdback_sessions":4005,"served_conv_pct":2.95,"holdback_conv_pct":2.672,"abs_lift_pct_pts":0.279,"rel_lift_pct":10.4,"reliable":true},
+          {"value":"social_organic","served_sessions":1954,"holdback_sessions":2834,"served_conv_pct":0.819,"holdback_conv_pct":0.353,"abs_lift_pct_pts":0.466,"rel_lift_pct":132.1,"reliable":true},
+          {"value":"referral","served_sessions":1778,"holdback_sessions":2696,"served_conv_pct":1.631,"holdback_conv_pct":1.595,"abs_lift_pct_pts":0.036,"rel_lift_pct":2.3,"reliable":true},
+          {"value":"affiliate","served_sessions":1200,"holdback_sessions":1766,"served_conv_pct":0.083,"holdback_conv_pct":0.227,"abs_lift_pct_pts":-0.143,"rel_lift_pct":-63.2,"reliable":true}
+        ]},
+        {"unit":"ONDO US","dimension":"device_type","items":[
+          {"value":"mobile","served_sessions":3342,"holdback_sessions":9896,"served_conv_pct":7.72,"holdback_conv_pct":7.7,"abs_lift_pct_pts":0.02,"rel_lift_pct":0.3,"reliable":true},
+          {"value":"desktop","served_sessions":750,"holdback_sessions":2315,"served_conv_pct":9.733,"holdback_conv_pct":9.114,"abs_lift_pct_pts":0.619,"rel_lift_pct":6.8,"reliable":true},
+          {"value":"tablet","served_sessions":435,"holdback_sessions":1250,"served_conv_pct":6.667,"holdback_conv_pct":7.04,"abs_lift_pct_pts":-0.373,"rel_lift_pct":-5.3,"reliable":false},
+          {"value":"unknown","served_sessions":185,"holdback_sessions":592,"served_conv_pct":10.811,"holdback_conv_pct":13.682,"abs_lift_pct_pts":-2.872,"rel_lift_pct":-21.0,"reliable":false}
+        ]},
+        {"unit":"ONDO US","dimension":"browser","items":[
+          {"value":"Safari","served_sessions":3145,"holdback_sessions":9228,"served_conv_pct":8.967,"holdback_conv_pct":8.648,"abs_lift_pct_pts":0.319,"rel_lift_pct":3.7,"reliable":true},
+          {"value":"Chrome","served_sessions":1200,"holdback_sessions":3680,"served_conv_pct":5.333,"holdback_conv_pct":5.815,"abs_lift_pct_pts":-0.482,"rel_lift_pct":-8.3,"reliable":true},
+          {"value":"unknown","served_sessions":185,"holdback_sessions":592,"served_conv_pct":10.811,"holdback_conv_pct":13.682,"abs_lift_pct_pts":-2.872,"rel_lift_pct":-21.0,"reliable":false},
+          {"value":"Other","served_sessions":71,"holdback_sessions":240,"served_conv_pct":2.817,"holdback_conv_pct":2.917,"abs_lift_pct_pts":-0.1,"rel_lift_pct":-3.4,"reliable":false},
+          {"value":"Edge","served_sessions":57,"holdback_sessions":152,"served_conv_pct":15.789,"holdback_conv_pct":21.053,"abs_lift_pct_pts":-5.263,"rel_lift_pct":-25.0,"reliable":false},
+          {"value":"Firefox","served_sessions":33,"holdback_sessions":92,"served_conv_pct":9.091,"holdback_conv_pct":7.609,"abs_lift_pct_pts":1.482,"rel_lift_pct":19.5,"reliable":false},
+          {"value":"Samsung Internet","served_sessions":14,"holdback_sessions":54,"served_conv_pct":0.0,"holdback_conv_pct":3.704,"abs_lift_pct_pts":-3.704,"rel_lift_pct":-100.0,"reliable":false},
+          {"value":"Opera","served_sessions":7,"holdback_sessions":15,"served_conv_pct":0.0,"holdback_conv_pct":6.667,"abs_lift_pct_pts":-6.667,"rel_lift_pct":-100.0,"reliable":false}
+        ]},
+        {"unit":"ONDO US","dimension":"os","items":[
+          {"value":"iOS","served_sessions":2798,"holdback_sessions":8211,"served_conv_pct":8.971,"holdback_conv_pct":8.598,"abs_lift_pct_pts":0.372,"rel_lift_pct":4.3,"reliable":true},
+          {"value":"Android","served_sessions":665,"holdback_sessions":2043,"served_conv_pct":2.707,"holdback_conv_pct":4.014,"abs_lift_pct_pts":-1.307,"rel_lift_pct":-32.6,"reliable":true},
+          {"value":"macOS","served_sessions":654,"holdback_sessions":1936,"served_conv_pct":9.327,"holdback_conv_pct":8.574,"abs_lift_pct_pts":0.753,"rel_lift_pct":8.8,"reliable":true},
+          {"value":"Windows","served_sessions":310,"holdback_sessions":942,"served_conv_pct":9.677,"holdback_conv_pct":11.146,"abs_lift_pct_pts":-1.469,"rel_lift_pct":-13.2,"reliable":false},
+          {"value":"unknown","served_sessions":223,"holdback_sessions":722,"served_conv_pct":8.969,"holdback_conv_pct":11.219,"abs_lift_pct_pts":-2.25,"rel_lift_pct":-20.1,"reliable":false},
+          {"value":"Linux","served_sessions":62,"holdback_sessions":179,"served_conv_pct":0.0,"holdback_conv_pct":1.117,"abs_lift_pct_pts":-1.117,"rel_lift_pct":-100.0,"reliable":false}
+        ]},
+        {"unit":"ONDO US","dimension":"referrer_domain","items":[
+          {"value":"other","served_sessions":2476,"holdback_sessions":7290,"served_conv_pct":6.826,"holdback_conv_pct":6.406,"abs_lift_pct_pts":0.419,"rel_lift_pct":6.5,"reliable":true},
+          {"value":"search","served_sessions":937,"holdback_sessions":2943,"served_conv_pct":15.368,"holdback_conv_pct":15.596,"abs_lift_pct_pts":-0.228,"rel_lift_pct":-1.5,"reliable":true},
+          {"value":"social","served_sessions":841,"holdback_sessions":2445,"served_conv_pct":5.589,"holdback_conv_pct":5.89,"abs_lift_pct_pts":-0.301,"rel_lift_pct":-5.1,"reliable":true},
+          {"value":"own brand","served_sessions":384,"holdback_sessions":1155,"served_conv_pct":4.167,"holdback_conv_pct":5.368,"abs_lift_pct_pts":-1.201,"rel_lift_pct":-22.4,"reliable":false},
+          {"value":"press","served_sessions":68,"holdback_sessions":206,"served_conv_pct":2.941,"holdback_conv_pct":3.398,"abs_lift_pct_pts":-0.457,"rel_lift_pct":-13.4,"reliable":false},
+          {"value":"ai tools","served_sessions":3,"holdback_sessions":4,"served_conv_pct":0.0,"holdback_conv_pct":50.0,"abs_lift_pct_pts":-50.0,"rel_lift_pct":-100.0,"reliable":false},
+          {"value":"affiliate","served_sessions":3,"holdback_sessions":8,"served_conv_pct":66.667,"holdback_conv_pct":0.0,"abs_lift_pct_pts":66.667,"rel_lift_pct":null,"reliable":false}
+        ]},
+        {"unit":"ONDO US","dimension":"utm_source","items":[
+          {"value":"paid_search","served_sessions":1204,"holdback_sessions":3684,"served_conv_pct":10.216,"holdback_conv_pct":11.346,"abs_lift_pct_pts":-1.13,"rel_lift_pct":-10.0,"reliable":true},
+          {"value":"direct","served_sessions":1173,"holdback_sessions":3502,"served_conv_pct":5.712,"holdback_conv_pct":5.397,"abs_lift_pct_pts":0.315,"rel_lift_pct":5.8,"reliable":true},
+          {"value":"social_paid","served_sessions":1050,"holdback_sessions":2886,"served_conv_pct":6.381,"holdback_conv_pct":6.306,"abs_lift_pct_pts":0.075,"rel_lift_pct":1.2,"reliable":true},
+          {"value":"referral","served_sessions":403,"holdback_sessions":1108,"served_conv_pct":2.233,"holdback_conv_pct":2.166,"abs_lift_pct_pts":0.067,"rel_lift_pct":3.1,"reliable":false},
+          {"value":"email","served_sessions":331,"holdback_sessions":1008,"served_conv_pct":19.033,"holdback_conv_pct":15.675,"abs_lift_pct_pts":3.359,"rel_lift_pct":21.4,"reliable":false},
+          {"value":"direct / none","served_sessions":185,"holdback_sessions":592,"served_conv_pct":10.811,"holdback_conv_pct":13.682,"abs_lift_pct_pts":-2.872,"rel_lift_pct":-21.0,"reliable":false},
+          {"value":"social_organic","served_sessions":132,"holdback_sessions":457,"served_conv_pct":0.758,"holdback_conv_pct":0.875,"abs_lift_pct_pts":-0.118,"rel_lift_pct":-13.4,"reliable":false},
+          {"value":"organic","served_sessions":124,"holdback_sessions":473,"served_conv_pct":20.161,"holdback_conv_pct":16.068,"abs_lift_pct_pts":4.094,"rel_lift_pct":25.5,"reliable":false},
+          {"value":"affiliate","served_sessions":110,"holdback_sessions":343,"served_conv_pct":4.545,"holdback_conv_pct":2.915,"abs_lift_pct_pts":1.63,"rel_lift_pct":55.9,"reliable":false}
+        ]}
+      ]
+    },
+    {
+      "id": "aov_by_bucket",
+      "name": "Average Order Value: Served vs Holdback (Post)",
+      "description": "Whether the product moves basket size.",
+      "viz": "bar", "window": "post",
+      "data": [
+        {"unit":"ONF US","served_aov":132.05,"holdback_aov":128.93,"aov_delta":3.12},
+        {"unit":"ONF CA","served_aov":169.62,"holdback_aov":174.06,"aov_delta":-4.45},
+        {"unit":"ONDO US","served_aov":80.55,"holdback_aov":83.75,"aov_delta":-3.21}
+      ]
+    },
+    {
+      "id": "volume_by_bucket",
+      "name": "Sessions, Orders & GMV by Bucket (Post)",
+      "description": "Scale context. Unserved/NoDec dominates volume and is context only, not the control.",
+      "viz": "table", "window": "post",
+      "data": [
+        {"unit":"ONF US","bucket":"served","sessions":162880,"gmv":193717,"orders":1467,"conv_pct":0.891},
+        {"unit":"ONF US","bucket":"holdback","sessions":133063,"gmv":162581,"orders":1261,"conv_pct":0.939},
+        {"unit":"ONF US","bucket":"unserved","sessions":153570,"gmv":89428,"orders":684,"conv_pct":0.443},
+        {"unit":"ONF CA","bucket":"served","sessions":83049,"gmv":117036,"orders":690,"conv_pct":0.827},
+        {"unit":"ONF CA","bucket":"holdback","sessions":125317,"gmv":189034,"orders":1086,"conv_pct":0.864},
+        {"unit":"ONF CA","bucket":"unserved","sessions":263122,"gmv":389531,"orders":1088,"conv_pct":0.412},
+        {"unit":"ONDO US","bucket":"served","sessions":4712,"gmv":31010,"orders":385,"conv_pct":8.065},
+        {"unit":"ONDO US","bucket":"holdback","sessions":14053,"gmv":96066,"orders":1147,"conv_pct":8.126},
+        {"unit":"ONDO US","bucket":"unserved","sessions":8143,"gmv":11938,"orders":156,"conv_pct":1.916}
+      ]
+    }
+  ]
+};
+
+/* ============================================================
+   State + helpers
+   ============================================================ */
+const UNITS = DATA.meta.reporting_units;
+const GUARD = DATA.meta.min_sessions_guardrail; // 500
+const GOLIVE = DATA.meta.go_live;
+const state = { unit: "ONF US", period: "post", cust: "all", dim: "device_type" };
+const charts = {}; // chart.js instances keyed by id
+
+const byId = id => DATA.metrics.find(m => m.id === id);
+const $ = (sel, root=document) => root.querySelector(sel);
+const el = (tag, cls, html) => { const n=document.createElement(tag); if(cls)n.className=cls; if(html!=null)n.innerHTML=html; return n; };
+
+const fmtPct = v => (v==null? "—" : v.toFixed(2)+"%");
+const fmtPP  = v => (v==null? "—" : (v>=0?"+":"")+v.toFixed(2)+" pp");
+const fmtRel = v => (v==null? "—" : (v>=0?"+":"")+v.toFixed(1)+"%");
+const fmtMoney = v => (v==null? "—" : (v<0?"−$":"$")+Math.abs(Math.round(v)).toLocaleString());
+const fmtMoney2 = v => (v==null? "—" : (v<0?"−$":"$")+Math.abs(v).toFixed(2));
+const fmtNum = v => (v==null? "—" : Math.round(v).toLocaleString());
+const dirClass = v => v==null?"flat":(v>0.0049?"pos":(v<-0.0049?"neg":"flat"));
+const arrow = v => v==null?"":(v>0.0049?"▲":(v<-0.0049?"▼":"▬"));
+
+const COL = { served:"#2563eb", hb:"#f59e0b", golive:"#dc2626", pos:"#15803d", neg:"#b91c1c", unrel:"#cbd5e1" };
+
+/* go-live vertical marker + period shading plugin (inline, no extra CDN) */
+const goLivePlugin = {
+  id:"golive",
+  beforeDraw(chart, args, opts){
+    if(!opts || !opts.date) return;
+    const labels = chart.data.labels; const idx = labels.indexOf(opts.date);
+    const xs = chart.scales.x, ca = chart.chartArea, ctx = chart.ctx;
+    if(!xs || !ca) return;
+    if(idx>=0 && opts.shade){
+      const xLine = xs.getPixelForValue(idx);
+      ctx.save();
+      // shade selected period faintly
+      if(opts.shade==="pre"){ ctx.fillStyle="rgba(100,116,139,.06)"; ctx.fillRect(ca.left,ca.top,xLine-ca.left,ca.bottom-ca.top); }
+      else { ctx.fillStyle="rgba(37,99,235,.05)"; ctx.fillRect(xLine,ca.top,ca.right-xLine,ca.bottom-ca.top); }
+      ctx.restore();
+    }
+  },
+  afterDatasetsDraw(chart, args, opts){
+    if(!opts || !opts.date) return;
+    const labels = chart.data.labels; const idx = labels.indexOf(opts.date);
+    if(idx<0) return;
+    const xs = chart.scales.x, ca = chart.chartArea, ctx = chart.ctx;
+    const x = xs.getPixelForValue(idx);
+    ctx.save();
+    ctx.strokeStyle=COL.golive; ctx.lineWidth=2; ctx.setLineDash([5,4]);
+    ctx.beginPath(); ctx.moveTo(x,ca.top); ctx.lineTo(x,ca.bottom); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle=COL.golive; ctx.font="700 11px -apple-system,sans-serif"; ctx.textAlign="left";
+    const label="◀ go-live "+opts.date;
+    const tw=ctx.measureText(label).width;
+    ctx.fillText(label, Math.min(x+5, ca.right-tw-2), ca.top+11);
+    ctx.restore();
+  }
+};
+Chart.register(goLivePlugin);
+
+/* ============================================================
+   Filter bar
+   ============================================================ */
+function buildSeg(container, options, current, onPick){
+  container.innerHTML="";
+  options.forEach(o=>{
+    const b=el("button",o.val===current?"on":null,o.label);
+    b.onclick=()=>{ onPick(o.val); };
+    container.appendChild(b);
+  });
+}
+function renderFilters(){
+  buildSeg($("#f-unit"), UNITS.map(u=>({val:u,label:u})), state.unit, v=>{state.unit=v; render();});
+  buildSeg($("#f-period"), [{val:"post",label:"Post"},{val:"pre",label:"Pre"}], state.period, v=>{state.period=v; render();});
+  buildSeg($("#f-cust"), [{val:"all",label:"All"},{val:"new",label:"New"},{val:"repeat",label:"Repeat"}], state.cust, v=>{state.cust=v; render();});
+  let note = state.period==="pre"
+    ? "Pre = baseline-balance window (01–17 May). Most segment breakdowns are Post-only."
+    : "Comparison is always Served vs Holdback. Unserved / NoDec shown only as context.";
+  if(state.cust!=="all") note += " Customer type applies to the New-vs-Repeat section only; other rows are blended.";
+  $("#filt-note").textContent = note;
+}
+
+/* ============================================================
+   Verdict banner
+   ============================================================ */
+function renderVerdict(){
+  $("#verdict-head").textContent = "Blended impact is flat / inconclusive — the real story is the new-vs-repeat split.";
+  $("#verdict-body").innerHTML =
+    "Naive Served-vs-Holdback conversion is <b>slightly negative in all three units</b> (small magnitude), and difference-in-differences is method-sensitive. "+
+    "The one robust signal: in <b>ONF US</b> (the best-powered unit, 163k/133k post sessions) <b>repeat customers convert ~17% higher when served</b>, while new customers — the vast majority of traffic — are flat-to-slightly-negative and drag the blend down. "+
+    "No statistical significance testing has been applied; treat this as directional and extend the post window. <b>Not yet a clear win.</b>";
+  $("#verdict-full").textContent = DATA.meta.key_finding;
+  const caveats = DATA.meta.reliability_caveats.map(c=>"• "+c).join("<br>");
+  $("#verdict-caveats").innerHTML = "<b>Reliability caveats:</b><br>"+caveats;
+}
+
+/* ============================================================
+   Generic section scaffolding
+   ============================================================ */
+function sectionHead(num, title, hint){
+  const h=el("div","rowhead");
+  h.appendChild(el("span","num","ROW "+num));
+  h.appendChild(el("h3",null,title));
+  if(hint) h.appendChild(el("span","hint",hint));
+  return h;
+}
+function reliabilityBadge(ok){
+  return ok ? '<span class="badge ok">reliable</span>' : '<span class="badge no">low sample — not reliable</span>';
+}
+function postOnlyNote(label){
+  return '<div class="note warn">Period filter is set to <b>Pre</b>. '+label+' is computed for the <b>Post</b> window only in this dataset — not shown for Pre rather than fabricate it.</div>';
+}
+
+/* ============================================================
+   ROW 1 — DiD headline KPI cards
+   ============================================================ */
+function rowDiD(){
+  const m = byId("did_lift_by_unit");
+  const sec = el("section");
+  sec.appendChild(sectionHead(1, "Headline verdict — Difference-in-Differences lift (causal)",
+    "DiD = (post Served−Holdback) − (pre Served−Holdback). Removes the pre-launch imbalance."));
+  const wrap = el("div","cards");
+  m.data.forEach(d=>{
+    const sel = d.unit===state.unit;
+    const card = el("div","card"+(sel?" sel":"")+(d.did_reliable?"":" dim"));
+    const dc = dirClass(d.did_pct_pts);
+    card.innerHTML =
+      '<div class="unit"><span>'+d.unit+'</span>'+reliabilityBadge(d.did_reliable)+'</div>'+
+      '<div class="big '+dc+'"><span class="arrow">'+arrow(d.did_pct_pts)+'</span>'+fmtPP(d.did_pct_pts)+'</div>'+
+      '<div class="cap">DiD conversion lift (pp)</div>'+
+      '<div class="kv"><span>Modeled incr. revenue <span class="est">EST</span></span><span class="'+dirClass(d.did_modeled_incremental_revenue)+'">'+fmtMoney(d.did_modeled_incremental_revenue)+'</span></div>'+
+      '<div class="kv"><span>Modeled incr. conversions <span class="est">EST</span></span><span class="'+dirClass(d.did_modeled_incremental_conversions)+'">'+(d.did_modeled_incremental_conversions>=0?"+":"")+fmtNum(d.did_modeled_incremental_conversions)+'</span></div>'+
+      '<div class="kv"><span>Pre-lift → Post-lift</span><span>'+fmtPP(d.pre_lift_pct_pts)+' → '+fmtPP(d.post_lift_pct_pts)+'</span></div>'+
+      '<div class="kv"><span>Post served sessions</span><span>'+fmtNum(d.served_sessions_post)+'</span></div>'+
+      (d.did_reliable ? "" : '<div class="lowsample">DiD unreliable — pre-period holdback only '+fmtNum(d.pre_holdback_sessions)+' sessions (&lt; '+GUARD+').</div>');
+    wrap.appendChild(card);
+  });
+  sec.appendChild(wrap);
+  sec.appendChild(el("div","note","Modeled revenue/conversions are <b>estimates</b> from the lift formula (lift × served sessions × served AOV), not booked figures. ONF US is the only unit well-powered in both pre and post."));
+  return sec;
+}
+
+/* ============================================================
+   ROW 2 — Naive lift cards + Pre/Post grouped bar
+   ============================================================ */
+function rowTransparency(){
+  const sec = el("section");
+  sec.appendChild(sectionHead(2, "Transparency — naive post lift vs baseline balance",
+    "See the simple number next to the validity check."));
+  const grid = el("div","grid2");
+
+  /* left: naive cards (compact) */
+  const left = el("div","panel");
+  const nm = byId("naive_post_lift_by_unit");
+  left.appendChild(el("h4",null,"Naive lift, blended (Served vs Holdback)"));
+  left.appendChild(el("p","desc", state.period==="pre"
+     ? "Showing Pre baseline gap (pp). Absolute pre conv% not in dataset."
+     : "Blended over all customers — hides the new/repeat split. Post window."));
+  const cards = el("div","cards"); cards.style.gridTemplateColumns="1fr";
+  nm.data.forEach(d=>{
+    const sel=d.unit===state.unit;
+    const reliable = d.served_sessions>=GUARD && d.holdback_sessions>=GUARD;
+    const c = el("div","card"+(sel?" sel":""));
+    c.style.padding="12px 14px";
+    if(state.period==="pre"){
+      const pv = byId("pre_vs_post_lift").data.find(x=>x.unit===d.unit);
+      const preReliable = pv.pre_served_sessions>=GUARD && pv.pre_holdback_sessions>=GUARD;
+      c.className="card"+(sel?" sel":"")+(preReliable?"":" dim");
+      c.innerHTML =
+        '<div class="unit"><span>'+d.unit+'</span>'+reliabilityBadge(preReliable)+'</div>'+
+        '<div class="big '+dirClass(pv.pre_lift_pct_pts)+'" style="font-size:24px"><span class="arrow">'+arrow(pv.pre_lift_pct_pts)+'</span>'+fmtPP(pv.pre_lift_pct_pts)+'</div>'+
+        '<div class="cap">Pre-period gap · '+fmtNum(pv.pre_served_sessions)+' served / '+fmtNum(pv.pre_holdback_sessions)+' holdback sessions</div>'+
+        (preReliable?"":'<div class="lowsample">Pre sample below '+GUARD+' / group.</div>');
+    } else {
+      c.innerHTML =
+        '<div class="unit"><span>'+d.unit+'</span>'+reliabilityBadge(reliable)+'</div>'+
+        '<div class="big '+dirClass(d.abs_lift_pct_pts)+'" style="font-size:24px"><span class="arrow">'+arrow(d.abs_lift_pct_pts)+'</span>'+fmtRel(d.rel_lift_pct)+'</div>'+
+        '<div class="cap">Served '+fmtPct(d.served_conv_pct)+' vs Holdback '+fmtPct(d.holdback_conv_pct)+' &nbsp;('+fmtPP(d.abs_lift_pct_pts)+')</div>'+
+        '<div class="kv"><span>Sessions S / H</span><span>'+fmtNum(d.served_sessions)+' / '+fmtNum(d.holdback_sessions)+'</span></div>';
+    }
+    cards.appendChild(c);
+  });
+  left.appendChild(cards);
+
+  /* right: pre vs post grouped bar */
+  const right = el("div","panel");
+  right.appendChild(el("h4",null,"Pre vs Post lift by unit (validity check)"));
+  right.appendChild(el("p","desc","Pre-lift is <b>not ≈0</b> — groups weren't balanced at baseline, which is why DiD is the headline. Bars are conversion lift in pp."));
+  right.appendChild(legendRow([["Pre lift", "#94a3b8"],["Post lift", COL.served]]));
+  const box = el("div","chartbox"); const cv=el("canvas"); cv.id="c-prepost"; box.appendChild(cv); right.appendChild(box);
+  right.appendChild(el("div","note","Sessions per group — "+byId("pre_vs_post_lift").data.map(d=>d.unit+": pre "+fmtNum(d.pre_served_sessions)+"/"+fmtNum(d.pre_holdback_sessions)+(d.pre_holdback_sessions<GUARD?" ⚠":"")).join(" · ")+". ONF CA pre-holdback (32) is far below the "+GUARD+" guardrail."));
+
+  grid.appendChild(left); grid.appendChild(right);
+  sec.appendChild(grid);
+  return {sec, draw:()=>drawPrePost()};
+}
+function drawPrePost(){
+  const m = byId("pre_vs_post_lift");
+  const labels = m.data.map(d=>d.unit);
+  charts.prepost && charts.prepost.destroy();
+  charts.prepost = new Chart($("#c-prepost"), {
+    type:"bar",
+    data:{ labels, datasets:[
+      {label:"Pre lift (pp)", data:m.data.map(d=>d.pre_lift_pct_pts), backgroundColor:"#94a3b8", borderRadius:4},
+      {label:"Post lift (pp)", data:m.data.map(d=>d.post_lift_pct_pts), backgroundColor:COL.served, borderRadius:4}
+    ]},
+    options:{ ...baseOpts(), plugins:{ legend:{display:false}, tooltip:{callbacks:{label:c=>c.dataset.label+": "+fmtPP(c.parsed.y)}}},
+      scales:{ y:{ title:{display:true,text:"Conversion lift (pp)"}, grid:{color:"#eef2f6"}, ticks:{callback:v=>v+ " pp"} }, x:{grid:{display:false}} } }
+  });
+}
+
+/* ============================================================
+   ROW 3 — New vs Repeat (the actionable story)
+   ============================================================ */
+function rowSegment(){
+  const m = byId("customer_type_conv");
+  const sec = el("section");
+  sec.appendChild(sectionHead(3, "The actionable story — New vs Repeat conversion ("+state.unit+", Post)",
+    "Repeat customers respond differently; new dominate volume and set the blended number."));
+  const panel = el("div","panel");
+  if(state.period==="pre"){ panel.innerHTML = postOnlyNote("The new-vs-repeat split"); sec.appendChild(panel); return {sec, draw:()=>{}}; }
+
+  panel.appendChild(legendRow([["Served",COL.served],["Holdback",COL.hb],["low sample",COL.unrel]]));
+  const box=el("div","chartbox"); const cv=el("canvas"); cv.id="c-segment"; box.appendChild(cv); panel.appendChild(box);
+
+  const allRows = m.data.filter(d=>d.unit===state.unit);
+  const rows = state.cust==="all" ? allRows : allRows.filter(d=>d.customer_type===state.cust);
+  // pivot table
+  const tbl = el("table");
+  tbl.innerHTML =
+    "<thead><tr><th>Segment</th><th>Served conv%</th><th>Holdback conv%</th><th>Rel. lift</th><th>DiD (pp)</th><th>Sessions S / H</th></tr></thead>";
+  const tb=el("tbody");
+  rows.forEach(d=>{
+    const tr=el("tr", d.reliable?null:"unrel");
+    const lab = d.customer_type[0].toUpperCase()+d.customer_type.slice(1) + (d.reliable?"":'<span class="chip lo">low sample</span>');
+    tr.innerHTML = "<td>"+lab+"</td><td>"+fmtPct(d.served_conv_pct)+"</td><td>"+fmtPct(d.holdback_conv_pct)+
+      "</td><td class='"+dirClass(d.rel_lift_pct)+"'>"+fmtRel(d.rel_lift_pct)+"</td><td>"+fmtPP(d.did_pct_pts)+
+      "</td><td>"+fmtNum(d.served_sessions)+" / "+fmtNum(d.holdback_sessions)+"</td>";
+    tb.appendChild(tr);
+  });
+  tbl.appendChild(tb); panel.appendChild(tbl);
+
+  const unreliable = rows.filter(d=>!d.reliable);
+  if(unreliable.length){
+    panel.appendChild(el("div","note warn","Greyed: "+unreliable.map(d=>d.customer_type+" ("+fmtNum(d.served_sessions)+"/"+fmtNum(d.holdback_sessions)+" sessions)").join(", ")+" is below the "+GUARD+"-session guardrail — not a reliable result."));
+  }
+  if(state.unit==="ONF US"){
+    panel.appendChild(el("div","note","ONF US repeat: <b>+17.4% relative lift when served</b> (reliable) — the key signal. New customers (−6.2%) dominate volume, so the blended number tracks new and hides this."));
+  }
+  sec.appendChild(panel);
+  return {sec, draw:()=>drawSegment(rows)};
+}
+function drawSegment(rows){
+  // show segments per customer-type filter
+  let segs = rows;
+  if(state.cust==="new") segs = rows.filter(d=>d.customer_type==="new");
+  if(state.cust==="repeat") segs = rows.filter(d=>d.customer_type==="repeat");
+  const labels = segs.map(d=>d.customer_type[0].toUpperCase()+d.customer_type.slice(1));
+  const servedColors = segs.map(d=>d.reliable?COL.served:COL.unrel);
+  const hbColors = segs.map(d=>d.reliable?COL.hb:"#e2e8f0");
+  charts.segment && charts.segment.destroy();
+  charts.segment = new Chart($("#c-segment"),{
+    type:"bar",
+    data:{ labels, datasets:[
+      {label:"Served conv%", data:segs.map(d=>d.served_conv_pct), backgroundColor:servedColors, borderRadius:4},
+      {label:"Holdback conv%", data:segs.map(d=>d.holdback_conv_pct), backgroundColor:hbColors, borderRadius:4}
+    ]},
+    options:{ ...baseOpts(),
+      plugins:{ legend:{display:false}, tooltip:{callbacks:{
+        title:items=>items[0].label+(segs[items[0].dataIndex].reliable?"":" (low sample)"),
+        label:c=>c.dataset.label+": "+fmtPct(c.parsed.y),
+        afterBody:items=>{const d=segs[items[0].dataIndex]; return "Rel lift "+fmtRel(d.rel_lift_pct)+" · sessions "+fmtNum(d.served_sessions)+"/"+fmtNum(d.holdback_sessions);}
+      }}},
+      scales:{ y:{ title:{display:true,text:"Conversion rate (%)"}, grid:{color:"#eef2f6"}, ticks:{callback:v=>v+"%"} }, x:{grid:{display:false}} } }
+  });
+}
+
+/* ============================================================
+   ROW 4 — Daily trend line
+   ============================================================ */
+function rowTrend(){
+  const sec = el("section");
+  sec.appendChild(sectionHead(4, "Daily conversion trend — "+state.unit, "Served vs Holdback by day; go-live marked 2026-05-18."));
+  const panel = el("div","panel");
+  panel.appendChild(legendRow([["Served",COL.served],["Holdback",COL.hb],["go-live",COL.golive]]));
+  const box=el("div","chartbox tall"); const cv=el("canvas"); cv.id="c-trend"; box.appendChild(cv); panel.appendChild(box);
+  panel.appendChild(el("div","note","Daily rates on the small Served/Holdback groups are noisy; the go-live line splits the Pre baseline from the Post readout. "+
+    (state.period==="pre"?"Pre window shaded.":"Post window shaded.")));
+  sec.appendChild(panel);
+  return {sec, draw:()=>drawTrend()};
+}
+function drawTrend(){
+  const m = byId("daily_conv_trend");
+  const s = m.series.find(x=>x.unit===state.unit);
+  const labels = s.points.map(p=>p.date.slice(5)); // MM-DD
+  charts.trend && charts.trend.destroy();
+  charts.trend = new Chart($("#c-trend"),{
+    type:"line",
+    data:{ labels, datasets:[
+      {label:"Served", data:s.points.map(p=>p.served_conv_pct), borderColor:COL.served, backgroundColor:COL.served, spanGaps:false, tension:.25, pointRadius:2, borderWidth:2},
+      {label:"Holdback", data:s.points.map(p=>p.holdback_conv_pct), borderColor:COL.hb, backgroundColor:COL.hb, spanGaps:false, tension:.25, pointRadius:2, borderWidth:2}
+    ]},
+    options:{ ...baseOpts(),
+      plugins:{
+        legend:{display:false},
+        tooltip:{mode:"index",intersect:false,callbacks:{label:c=>c.dataset.label+": "+(c.parsed.y==null?"n/a":fmtPct(c.parsed.y))}},
+        golive:{ date: GOLIVE.slice(5), shade: state.period }
+      },
+      scales:{ y:{ title:{display:true,text:"Conversion rate (%)"}, grid:{color:"#eef2f6"}, ticks:{callback:v=>v+"%"}, beginAtZero:true },
+               x:{ grid:{display:false}, ticks:{maxRotation:0, autoSkip:true, maxTicksLimit:12} } } }
+  });
+}
+
+/* ============================================================
+   ROW 5 — Lift by dimension + Funnel
+   ============================================================ */
+function rowWhereHow(){
+  const sec = el("section");
+  sec.appendChild(sectionHead(5, "Where & how — lift by segment and where in the funnel", "Filtered to "+state.unit+", Post."));
+  const grid = el("div","grid2");
+
+  /* left: lift by dimension */
+  const left = el("div","panel");
+  const head = el("h4",null,"Incremental lift by segment");
+  const sel = el("select","miniselect"); sel.id="dim-select";
+  const dims = byId("lift_by_dimension").blocks.filter(b=>b.unit===state.unit).map(b=>b.dimension);
+  if(!dims.includes(state.dim)) state.dim = dims[0];
+  dims.forEach(dn=>{ const o=el("option",null,dimLabel(dn)); o.value=dn; if(dn===state.dim)o.selected=true; sel.appendChild(o); });
+  sel.onchange = e=>{ state.dim=e.target.value; const r=drawDimension(); /* re-render note */ updateDimNote(); };
+  const headRow = el("div"); headRow.style.display="flex"; headRow.style.alignItems="center"; headRow.style.gap="10px";
+  headRow.appendChild(head); headRow.appendChild(sel);
+  left.appendChild(headRow);
+  left.appendChild(el("p","desc","Relative conversion lift (Served vs Holdback). Reliable cells (≥"+GUARD+" sessions / group) coloured; low-sample cells greyed."));
+  left.appendChild(legendRow([["lift +",COL.pos],["lift −",COL.neg],["low sample",COL.unrel]]));
+  const box=el("div","chartbox tall"); const cv=el("canvas"); cv.id="c-dim"; box.appendChild(cv); left.appendChild(box);
+  const note=el("div","note"); note.id="dim-note"; left.appendChild(note);
+
+  /* right: funnel */
+  const right = el("div","panel");
+  right.appendChild(el("h4",null,"Conversion funnel — "+state.unit));
+  right.appendChild(el("p","desc","Cart% → Checkout% → Conv% for Served vs Holdback. All bars share one scale, so the funnel narrows across stages."));
+  right.appendChild(legendRow([["Served",COL.served],["Holdback",COL.hb]]));
+  right.appendChild(buildFunnel());
+
+  grid.appendChild(left); grid.appendChild(right);
+  sec.appendChild(grid);
+  return {sec, draw:()=>{ drawDimension(); updateDimNote(); }};
+}
+function dimLabel(d){ return ({device_type:"Device type",browser:"Browser",os:"OS",referrer_domain:"Referrer domain",utm_source:"UTM source"})[d]||d; }
+function currentDimItems(){
+  const blk = byId("lift_by_dimension").blocks.find(b=>b.unit===state.unit && b.dimension===state.dim);
+  return blk? blk.items.filter(i=>i.rel_lift_pct!=null) : [];
+}
+function drawDimension(){
+  const items = currentDimItems().slice().sort((a,b)=>b.rel_lift_pct-a.rel_lift_pct);
+  const labels = items.map(i=>i.value + (i.reliable?"":" •"));
+  const colors = items.map(i=> !i.reliable ? COL.unrel : (i.rel_lift_pct>=0?COL.pos:COL.neg));
+  charts.dim && charts.dim.destroy();
+  charts.dim = new Chart($("#c-dim"),{
+    type:"bar",
+    data:{ labels, datasets:[{label:"Rel lift %", data:items.map(i=>i.rel_lift_pct), backgroundColor:colors, borderRadius:3}]},
+    options:{ ...baseOpts(), indexAxis:"y",
+      plugins:{ legend:{display:false}, tooltip:{callbacks:{
+        title:items2=>{const i=items[items2[0].dataIndex]; return i.value+(i.reliable?"":" (low sample)");},
+        label:c=>"Rel lift "+fmtRel(c.parsed.x),
+        afterBody:items2=>{const i=items[items2[0].dataIndex]; return "Served "+fmtPct(i.served_conv_pct)+" vs Holdback "+fmtPct(i.holdback_conv_pct)+"\nAbs "+fmtPP(i.abs_lift_pct_pts)+" · sessions "+fmtNum(i.served_sessions)+"/"+fmtNum(i.holdback_sessions);}
+      }}},
+      scales:{ x:{ title:{display:true,text:"Relative lift (%)"}, grid:{color:"#eef2f6"}, ticks:{callback:v=>v+"%"} },
+               y:{ grid:{display:false}, ticks:{font:{size:11}} } } }
+  });
+}
+function updateDimNote(){
+  const blk = byId("lift_by_dimension").blocks.find(b=>b.unit===state.unit && b.dimension===state.dim);
+  if(!blk){ $("#dim-note").textContent=""; return; }
+  const low = blk.items.filter(i=>!i.reliable);
+  const nullrel = blk.items.filter(i=>i.rel_lift_pct==null);
+  let html = "Dots (•) and grey bars = below "+GUARD+" sessions / group — treat as no signal.";
+  if(nullrel.length) html += " "+nullrel.length+" cell(s) with undefined lift (0 holdback conversions) are omitted.";
+  $("#dim-note").className="note warn";
+  $("#dim-note").innerHTML = html;
+}
+function buildFunnel(){
+  if(state.period==="pre"){ const d=el("div"); d.innerHTML=postOnlyNote("The funnel"); return d; }
+  const rows = byId("funnel_served_vs_holdback").data.filter(d=>d.unit===state.unit);
+  const served = rows.find(r=>r.bucket==="served"), hb = rows.find(r=>r.bucket==="holdback");
+  const stages = [["Cart %","cart_pct"],["Checkout %","checkout_pct"],["Conv %","conv_pct"]];
+  const wrap = el("div","funnel");
+  const head = el("div","fhead"); head.innerHTML = "<span>Stage</span><span>Served</span><span>Holdback</span>"; wrap.appendChild(head);
+  const gmax = Math.max(...stages.map(([_,k])=>Math.max(served[k],hb[k]))) || 1;
+  stages.forEach(([lab,key])=>{
+    const row = el("div","fstep");
+    row.innerHTML =
+      '<span class="stage">'+lab+'</span>'+
+      '<span class="fbar served"><i style="width:'+(served[key]/gmax*100)+'%"></i><span class="lab">'+served[key].toFixed(2)+'%</span></span>'+
+      '<span class="fbar hb"><i style="width:'+(hb[key]/gmax*100)+'%"></i><span class="lab">'+hb[key].toFixed(2)+'%</span></span>';
+    wrap.appendChild(row);
+  });
+  const cont = el("div");
+  cont.appendChild(wrap);
+  cont.appendChild(el("div","note","All bars share one scale, so the funnel narrows Cart → Checkout → Conv. Served sessions "+fmtNum(served.sessions)+" vs Holdback "+fmtNum(hb.sessions)+"."));
+  return cont;
+}
+
+/* ============================================================
+   ROW 6 — AOV bar + Volume table
+   ============================================================ */
+function rowMoney(){
+  const sec = el("section");
+  sec.appendChild(sectionHead(6, "Money & scale — basket size and traffic", "Post window, all units."));
+  const grid = el("div","grid2");
+
+  /* AOV */
+  const left = el("div","panel");
+  left.appendChild(el("h4",null,"Average order value: Served vs Holdback"));
+  left.appendChild(el("p","desc","Does the product move basket size? Δ is Served − Holdback."));
+  left.appendChild(legendRow([["Served",COL.served],["Holdback",COL.hb]]));
+  if(state.period==="pre"){ left.innerHTML += postOnlyNote("AOV by bucket"); }
+  else { const box=el("div","chartbox"); const cv=el("canvas"); cv.id="c-aov"; box.appendChild(cv); left.appendChild(box);
+    left.appendChild(el("div","note", byId("aov_by_bucket").data.map(d=>d.unit+": Δ "+fmtMoney2(d.aov_delta)).join(" · ")+". Effects are small and mixed.")); }
+
+  /* Volume */
+  const right = el("div","panel");
+  right.appendChild(el("h4",null,"Sessions, orders & GMV by bucket"));
+  right.appendChild(el("p","desc","Scale context. <b>Unserved / NoDec is context only</b> — never the control."));
+  if(state.period==="pre"){ right.innerHTML += postOnlyNote("Volume by bucket"); }
+  else right.appendChild(buildVolumeTable());
+
+  grid.appendChild(left); grid.appendChild(right);
+  sec.appendChild(grid);
+  return {sec, draw:()=>{ if(state.period!=="pre") drawAov(); }};
+}
+function drawAov(){
+  const m = byId("aov_by_bucket");
+  charts.aov && charts.aov.destroy();
+  charts.aov = new Chart($("#c-aov"),{
+    type:"bar",
+    data:{ labels:m.data.map(d=>d.unit), datasets:[
+      {label:"Served AOV", data:m.data.map(d=>d.served_aov), backgroundColor:COL.served, borderRadius:4},
+      {label:"Holdback AOV", data:m.data.map(d=>d.holdback_aov), backgroundColor:COL.hb, borderRadius:4}
+    ]},
+    options:{ ...baseOpts(),
+      plugins:{ legend:{display:false}, tooltip:{callbacks:{label:c=>c.dataset.label+": "+fmtMoney2(c.parsed.y)}}},
+      scales:{ y:{ title:{display:true,text:"AOV ($)"}, grid:{color:"#eef2f6"}, ticks:{callback:v=>"$"+v} }, x:{grid:{display:false}} } }
+  });
+}
+function buildVolumeTable(){
+  const rows = byId("volume_by_bucket").data;
+  const tbl = el("table");
+  tbl.innerHTML = "<thead><tr><th>Unit / bucket</th><th>Sessions</th><th>Orders</th><th>GMV</th><th>Conv%</th></tr></thead>";
+  const tb = el("tbody");
+  let lastUnit=null;
+  rows.forEach(d=>{
+    const ctx = d.bucket==="unserved";
+    const tr = el("tr", ctx?"context":null);
+    const unitCell = d.unit!==lastUnit ? "<b>"+d.unit+"</b> — " : "<span style='color:#b3bdc7'>↳</span> ";
+    lastUnit=d.unit;
+    const blab = d.bucket==="unserved" ? "unserved <span class='chip ctx'>context only</span>" : d.bucket;
+    tr.innerHTML = "<td>"+unitCell+blab+"</td><td>"+fmtNum(d.sessions)+"</td><td>"+fmtNum(d.orders)+"</td><td>"+fmtMoney(d.gmv)+"</td><td>"+fmtPct(d.conv_pct)+"</td>";
+    tb.appendChild(tr);
+  });
+  tbl.appendChild(tb);
+  const cont = el("div"); cont.appendChild(tbl);
+  cont.appendChild(el("div","note","Unserved/NoDec rows are greyed — large volume but not part of the test, so never use them as the baseline."));
+  return cont;
+}
+
+/* ============================================================
+   Shared chart options + legend helper
+   ============================================================ */
+function baseOpts(){
+  return { responsive:true, maintainAspectRatio:false, animation:{duration:250},
+    interaction:{intersect:false}, layout:{padding:{top:6}} };
+}
+function legendRow(pairs){
+  const d = el("div","legend");
+  d.innerHTML = pairs.map(([lab,col])=>'<span><i style="background:'+col+'"></i>'+lab+'</span>').join("");
+  return d;
+}
+
+/* ============================================================
+   Master render
+   ============================================================ */
+function render(){
+  renderFilters();
+  Object.values(charts).forEach(c=>{try{c.destroy();}catch(e){}});
+  const main = $("#main"); main.innerHTML="";
+  const builders = [rowDiD, rowTransparency, rowSegment, rowTrend, rowWhereHow, rowMoney];
+  const draws = [];
+  builders.forEach(fn=>{
+    const out = fn();
+    if(out && out.sec){ main.appendChild(out.sec); if(out.draw) draws.push(out.draw); }
+    else { main.appendChild(out); }
+  });
+  // draw charts after DOM insertion
+  requestAnimationFrame(()=>draws.forEach(d=>{try{d();}catch(e){console.error(e);}}));
+}
+
+function renderFooter(){
+  $("#footer").innerHTML =
+    "Source: <code>"+DATA.meta.source_file+"</code> · figures rendered as-is from <code>dashboard_data.json</code> (not recomputed). "+
+    "Comparison: <b>Served</b> (treatment) vs <b>Holdback</b> (control). Reliability guardrail: "+GUARD+" sessions per group. "+
+    "Fields marked <span class='est'>EST</span> are modeled estimates, not booked revenue. "+
+    DATA.meta.method_notes;
+}
+
+/* init */
+renderVerdict();
+renderFooter();
+render();
+</script>
+</body>
+</html>
